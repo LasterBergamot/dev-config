@@ -31,7 +31,10 @@ mapfile -t f < <(jq -rb '
   (.session_name // ""),
   ((.session_id // "")[0:8]),
   (.context_window.context_window_size | n),
-  (.context_window.used_percentage | r),
+  # used_percentage is relative to the auto-compact window (since v2.1.336), so
+  # compute against the full context window and only fall back to it.
+  (.context_window | if .current_usage and .total_input_tokens and (.context_window_size // 0) > 0
+    then .total_input_tokens * 100 / .context_window_size else .used_percentage end | r),
   (.context_window.current_usage | if . then ((.input_tokens // 0) + (.cache_creation_input_tokens // 0) + (.cache_read_input_tokens // 0)) else null end | n),
   (.rate_limits.five_hour.used_percentage | left),
   (.rate_limits.five_hour.resets_at | n),
@@ -206,8 +209,9 @@ location="local"
 [ -n "${WSL_DISTRO_NAME:-}" ] && location="wsl"
 [ -n "${CLAUDE_CODE_REMOTE:-}" ] && location="remote"
 
-folder=${cur_dir##*/}
-project=${proj_dir:-$cur_dir}; project=${project##*/}
+# Windows paths use backslashes, so split on both separators.
+folder=${cur_dir##*[/\\]}
+project=${proj_dir:-$cur_dir}; project=${project##*[/\\]}
 
 # ---------- Line 1 ----------
 line1="${CYAN}⚡ ${model}${RESET}"
